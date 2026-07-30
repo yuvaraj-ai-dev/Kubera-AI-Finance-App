@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "ai-expense-tracker",
-    "slug": "ai-expense-tracker",
+    "name": "Kubera App",
+    "slug": "kubera-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -33,10 +33,25 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
-      ]
+      ],
+      "expo-font",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "669f88ec-b36f-490c-b585-cb3104c8fd20"
+      }
+    },
+    "owner": "yuva951.ai",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/669f88ec-b36f-490c-b585-cb3104c8fd20"
     }
   }
 }
