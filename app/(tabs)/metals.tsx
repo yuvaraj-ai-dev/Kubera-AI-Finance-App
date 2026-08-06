@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Circle } from 'react-native-svg';
-import { useNavigation } from 'expo-router';
+import { useNavigation, useFocusEffect } from 'expo-router';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import * as Notifications from 'expo-notifications';
@@ -60,11 +60,47 @@ export default function MetalsScreen() {
   const [activeChartMetal, setActiveChartMetal] = useState<'gold' | 'silver'>('gold');
   const [alertMetal, setAlertMetal] = useState<'Gold' | 'Silver'>('Gold');
   const [alertTargetPrice, setAlertTargetPrice] = useState('');
-  const [activeAlerts, setActiveAlerts] = useState<{ id: string; metal: string; price: number; initialPrice: number; createdAt: string }[]>([]);
+  const [alertTriggerType, setAlertTriggerType] = useState<'above' | 'below'>('below');
+  const [activeAlerts, setActiveAlerts] = useState<{ id: string; metal: string; price: number; initialPrice: number; type?: 'above' | 'below'; createdAt: string }[]>([]);
   const [hasLoadedAlerts, setHasLoadedAlerts] = useState(false);
   
   // Dynamic metals data loaded from API
   const [historicalData, setHistoricalData] = useState<MetalPrice[]>(STATIC_FALLBACK_DATA);
+
+  // Pre-schedule daily morning notifications at 9 AM containing actual bullion rates for the next 7 days
+  const scheduleMorningBullionAlerts = async (goldPrice: number, silverPrice: number) => {
+    try {
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== 'granted') return;
+
+      // 1. Cancel all existing morning bullion notifications to avoid duplicate alerts
+      const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+      for (const n of scheduled) {
+        if (n.content.title === "☀️ Kubera AI Morning Bullion Update") {
+          await Notifications.cancelScheduledNotificationAsync(n.identifier);
+        }
+      }
+
+      // 2. Pre-schedule notifications for the next 7 days
+      const now = new Date();
+      for (let i = 1; i <= 7; i++) {
+        // Set target date at 9:00:00.000 AM
+        const triggerDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 9, 0, 0, 0);
+        
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: "☀️ Kubera AI Morning Bullion Update",
+            body: `Gold (22K): ₹${goldPrice.toLocaleString('en-IN')}/g, Silver: ₹${silverPrice.toLocaleString('en-IN')}/g. Tap to view live charts!`,
+            sound: true,
+          },
+          trigger: triggerDate as any,
+        });
+      }
+      console.log("Successfully scheduled rolling 7-day morning price notifications at 9:00 AM.");
+    } catch (err) {
+      console.warn("Failed to schedule morning alerts:", err);
+    }
+  };
 
   // Fetch live prices from GoodReturns Bangalore Scraper
   const fetchLiveRates = async (showSpinner = false) => {
@@ -122,20 +158,50 @@ export default function MetalsScreen() {
 
       const parsedPlatinum = Math.round(parsedGold24k * 0.41);
 
-      // Create updated history array - copies static array and overwrites the last day with live scraped numbers
-      const newHistory = [...STATIC_FALLBACK_DATA];
-      if (newHistory.length > 0) {
-        const lastIdx = newHistory.length - 1;
-        newHistory[lastIdx] = {
-          ...newHistory[lastIdx],
-          gold24k: parsedGold24k,
-          gold22k: parsedGold22k,
-          silver: parsedSilver,
-          platinum: parsedPlatinum,
-        };
-        setHistoricalData(newHistory);
-        setIsLiveSync(true);
+      // Format today's date locally in YYYY-MM-DD
+      const todayStr = new Date().toISOString().split('T')[0];
+      const liveRate = {
+        gold24k: parsedGold24k,
+        gold22k: parsedGold22k,
+        silver: parsedSilver,
+        platinum: parsedPlatinum,
+      };
+
+      // Load history from state or static base, fill missing days up to today, and keep 7 days
+      const currentHistoryList = historicalData.length > 0 ? historicalData : STATIC_FALLBACK_DATA;
+      
+      const updatedHistory = [...currentHistoryList];
+      let lastDate = new Date(updatedHistory[updatedHistory.length - 1].date);
+      const today = new Date(todayStr);
+
+      while (lastDate < today) {
+        lastDate.setDate(lastDate.getDate() + 1);
+        const dateStr = lastDate.toISOString().split('T')[0];
+        if (dateStr === todayStr) {
+          updatedHistory.push({ date: todayStr, ...liveRate });
+        } else {
+          const lastItem = updatedHistory[updatedHistory.length - 1];
+          updatedHistory.push({
+            date: dateStr,
+            gold24k: lastItem.gold24k,
+            gold22k: lastItem.gold22k,
+            silver: lastItem.silver,
+            platinum: lastItem.platinum,
+          });
+        }
       }
+
+      if (updatedHistory[updatedHistory.length - 1].date === todayStr) {
+        updatedHistory[updatedHistory.length - 1] = { date: todayStr, ...liveRate };
+      }
+
+      const finalHistory = updatedHistory.slice(-7);
+      setHistoricalData(finalHistory);
+      await AsyncStorage.setItem('kubera_metals_history', JSON.stringify(finalHistory));
+      setIsLiveSync(true);
+
+      // Pre-schedule rolling morning notifications with these latest prices!
+      scheduleMorningBullionAlerts(parsedGold22k, parsedSilver);
     } catch (e) {
       console.warn('GoodReturns live web scraper failed, using static fallback:', e);
       setIsLiveSync(false);
@@ -145,68 +211,63 @@ export default function MetalsScreen() {
     }
   };
 
+  // Fetch rates initially on mount
   useEffect(() => {
     fetchLiveRates(true);
   }, []);
 
-  useEffect(() => {
-    let intervalId: any = null;
-
-    const startPolling = () => {
+  // Poll rates every 30 seconds while this screen is focused
+  useFocusEffect(
+    React.useCallback(() => {
       fetchLiveRates(false);
-      // Poll every 30 seconds for live bullion changes
-      intervalId = setInterval(() => {
+      
+      const intervalId = setInterval(() => {
         fetchLiveRates(false);
       }, 30000);
-    };
 
-    const stopPolling = () => {
-      if (intervalId) {
+      return () => {
         clearInterval(intervalId);
-        intervalId = null;
-      }
-    };
-
-    const unsubscribeFocus = navigation.addListener('focus', startPolling);
-    const unsubscribeBlur = navigation.addListener('blur', stopPolling);
-
-    if (navigation.isFocused()) {
-      startPolling();
-    }
-
-    return () => {
-      unsubscribeFocus();
-      unsubscribeBlur();
-      stopPolling();
-    };
-  }, [navigation]);
+      };
+    }, [historicalData])
+  );
 
   // Request notifications permissions on mount
   useEffect(() => {
     const requestPermissions = async () => {
-      const { status } = await Notifications.getPermissionsAsync();
-      if (status !== 'granted') {
-        await Notifications.requestPermissionsAsync();
+      try {
+        const { status } = await Notifications.getPermissionsAsync();
+        if (status !== 'granted') {
+          await Notifications.requestPermissionsAsync();
+        }
+      } catch (err) {
+        console.warn('Failed to request notifications permission:', err);
       }
     };
     requestPermissions();
   }, []);
 
-  // Load persisted alerts on mount
+  // Load persisted alerts & history on mount
   useEffect(() => {
-    const loadAlerts = async () => {
+    const loadData = async () => {
       try {
-        const stored = await AsyncStorage.getItem('kubera_metals_alerts');
-        if (stored) {
-          setActiveAlerts(JSON.parse(stored));
+        const storedAlerts = await AsyncStorage.getItem('kubera_metals_alerts');
+        if (storedAlerts) {
+          setActiveAlerts(JSON.parse(storedAlerts));
+        }
+
+        const storedHistory = await AsyncStorage.getItem('kubera_metals_history');
+        if (storedHistory) {
+          setHistoricalData(JSON.parse(storedHistory));
+        } else {
+          setHistoricalData(STATIC_FALLBACK_DATA);
         }
       } catch (err) {
-        console.warn('Failed to load stored alerts:', err);
+        console.warn('Failed to load persisted metals data:', err);
       } finally {
         setHasLoadedAlerts(true);
       }
     };
-    loadAlerts();
+    loadData();
   }, []);
 
   // Save active alerts on changes
@@ -237,60 +298,50 @@ export default function MetalsScreen() {
       if (alert.metal === 'Gold') {
         currentPrice = latest.gold22k;
         prevPrice = prev.gold22k;
+        prevPrice = prev ? prev.gold22k : currentPrice;
       } else if (alert.metal === 'Silver') {
         currentPrice = latest.silver;
-        prevPrice = prev.silver;
+        prevPrice = prev ? prev.silver : currentPrice;
       }
 
-      // Do not trigger immediately on creation if price hasn't updated/moved from initialPrice
-      if (alert.initialPrice === currentPrice && prevPrice === currentPrice) {
-        return true; // Keep active
-      }
-
-      const isTargetAbove = alert.price > alert.initialPrice;
-      const isTargetBelow = alert.price < alert.initialPrice;
-
+      // Read trigger type (above / below), default to original auto-calculated bounds for legacy items
+      const alertType = alert.type || (alert.price >= alert.initialPrice ? 'above' : 'below');
       let triggeredNow = false;
 
-      if (isTargetAbove) {
-        // Trigger if price rises to or above target
-        triggeredNow = currentPrice >= alert.price && prevPrice < alert.price;
-      } else if (isTargetBelow) {
-        // Trigger if price falls to or below target
-        triggeredNow = currentPrice <= alert.price && prevPrice > alert.price;
+      if (alertType === 'above') {
+        triggeredNow = currentPrice >= alert.price;
       } else {
-        // If target was equal to initial price, trigger only if it moved away and came back
-        triggeredNow = currentPrice === alert.price && prevPrice !== alert.price;
+        triggeredNow = currentPrice <= alert.price;
       }
 
       if (triggeredNow) {
-        triggered.push(`${alert.metal} (22K) has reached ₹${currentPrice.toLocaleString('en-IN')} (Target: ₹${alert.price.toLocaleString('en-IN')})`);
+        triggered.push(`${alert.metal} (22K) has reached ₹${currentPrice.toLocaleString('en-IN')} (Target: ${alertType === 'above' ? '≥' : '≤'} ₹${alert.price.toLocaleString('en-IN')})`);
         return false; // Triggered! Filter out.
       }
       return true; // Keep alert active.
     });
 
     if (triggered.length > 0) {
-      triggered.forEach(async (msg) => {
-        // Trigger OS Push Notification
-        try {
-          await Notifications.scheduleNotificationAsync({
-            content: {
-              title: "🔔 Kubera AI Price Alert",
-              body: msg,
-              sound: true,
-            },
-            trigger: null, // immediate
-          });
-        } catch (err) {
-          console.warn('Could not schedule local push notification:', err);
-        }
-        // Fallback native dialog alert
-        Alert.alert('🔔 Kubera AI Price Alert', msg);
-      });
-      setActiveAlerts(alertsToKeep);
+      if (alertsToKeep.length !== activeAlerts.length) {
+        setActiveAlerts(alertsToKeep);
+        triggered.forEach(async (msg) => {
+          try {
+            await Notifications.scheduleNotificationAsync({
+              content: {
+                title: "🔔 Kubera AI Price Alert",
+                body: msg,
+                sound: true,
+              },
+              trigger: null,
+            });
+          } catch (err) {
+            console.warn('Failed to send notification:', err);
+          }
+          Alert.alert('🔔 Kubera AI Price Alert', msg);
+        });
+      }
     }
-  }, [historicalData, activeAlerts]);
+  }, [historicalData, activeAlerts, hasLoadedAlerts]);
 
   // Live Rates (Latest entries in history)
   const latestRate = historicalData[historicalData.length - 1] || STATIC_FALLBACK_DATA[STATIC_FALLBACK_DATA.length - 1];
@@ -374,6 +425,7 @@ export default function MetalsScreen() {
       metal: alertMetal,
       price: priceVal,
       initialPrice: initialPrice,
+      type: alertTriggerType,
       createdAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ', ' + new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
     };
 
@@ -381,7 +433,7 @@ export default function MetalsScreen() {
     setAlertTargetPrice('');
     Alert.alert(
       'Price Alert Set',
-      `We'll notify you if local spot ${alertMetal === 'Gold' ? 'Gold (22K)' : 'Silver'} rate reaches ₹${priceVal.toLocaleString('en-IN')}.`
+      `We'll notify you if local spot ${alertMetal === 'Gold' ? 'Gold (22K)' : 'Silver'} rate goes ${alertTriggerType === 'above' ? 'above' : 'below'} ₹${priceVal.toLocaleString('en-IN')}.`
     );
   };
 
@@ -396,11 +448,16 @@ export default function MetalsScreen() {
         {/* Live Spot Cards */}
         <View style={styles.titleRow}>
           <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Live Bullion Spot Rates (India)</Text>
-          <View style={[styles.statusBadge, { backgroundColor: isLiveSync ? '#10b98112' : '#f59e0b12', borderColor: isLiveSync ? '#10b98135' : '#f59e0b35' }]}>
-            <View style={[styles.statusDot, { backgroundColor: isLiveSync ? '#10b981' : '#f59e0b' }]} />
-            <Text style={[styles.statusBadgeText, { color: isLiveSync ? '#10b981' : '#f59e0b' }]}>
-              {isLiveSync ? 'Live Sync' : 'Offline Fallback'}
-            </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TouchableOpacity onPress={() => fetchLiveRates(true)} style={{ marginRight: 10, padding: 4 }}>
+              <Ionicons name="refresh" size={18} color={themeColors.primary} />
+            </TouchableOpacity>
+            <View style={[styles.statusBadge, { backgroundColor: isLiveSync ? '#10b98112' : '#f59e0b12', borderColor: isLiveSync ? '#10b98135' : '#f59e0b35' }]}>
+              <View style={[styles.statusDot, { backgroundColor: isLiveSync ? '#10b981' : '#f59e0b' }]} />
+              <Text style={[styles.statusBadgeText, { color: isLiveSync ? '#10b981' : '#f59e0b' }]}>
+                {isLiveSync ? 'Live Sync' : 'Offline Fallback'}
+              </Text>
+            </View>
           </View>
         </View>
         <View style={styles.spotGrid}>
@@ -572,7 +629,23 @@ export default function MetalsScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text style={[styles.formLabel, { color: themeColors.textSecondary }]}>Trigger Price (₹/gram)</Text>
+            <Text style={[styles.formLabel, { color: themeColors.textSecondary, marginTop: 10 }]}>Alert Condition</Text>
+            <View style={styles.metalToggleRow}>
+              <TouchableOpacity
+                onPress={() => setAlertTriggerType('below')}
+                style={[styles.metalToggleBtn, alertTriggerType === 'below' && { backgroundColor: themeColors.primary }]}
+              >
+                <Text style={[styles.metalToggleTxt, { color: alertTriggerType === 'below' ? '#fff' : themeColors.text }]}>📉 Falls Below</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setAlertTriggerType('above')}
+                style={[styles.metalToggleBtn, alertTriggerType === 'above' && { backgroundColor: themeColors.primary }]}
+              >
+                <Text style={[styles.metalToggleTxt, { color: alertTriggerType === 'above' ? '#fff' : themeColors.text }]}>📈 Rises Above</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.formLabel, { color: themeColors.textSecondary, marginTop: 10 }]}>Trigger Price (₹/gram)</Text>
             <View style={styles.alertInputRow}>
               <TextInput
                 style={[styles.alertInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
@@ -600,7 +673,7 @@ export default function MetalsScreen() {
                 <View key={a.id} style={[styles.activeAlertRow, { borderBottomColor: themeColors.border }]}>
                   <View style={styles.alertInfo}>
                     <Text style={[styles.activeAlertText, { color: themeColors.text }]}>
-                      🔔 Notify if {a.metal === 'Gold' ? 'Gold (22K)' : 'Silver'} reaches ₹{a.price.toLocaleString('en-IN')}/g
+                      🔔 Notify if {a.metal === 'Gold' ? 'Gold (22K)' : 'Silver'} {(a.type || (a.price >= a.initialPrice ? 'above' : 'below')) === 'above' ? 'rises above' : 'falls below'} ₹{a.price.toLocaleString('en-IN')}/g
                     </Text>
                     <Text style={[styles.alertTimeText, { color: themeColors.textSecondary }]}>
                       Set: {a.createdAt}

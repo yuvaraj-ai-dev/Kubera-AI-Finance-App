@@ -37,20 +37,23 @@ export default function DashboardScreen() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [alertsCount, setAlertsCount] = useState(0);
-  const [selectedMonth, setSelectedMonth] = useState('2026-07'); // Default to current month
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+  }); // Default to current calendar month
   const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
   const [dismissedRecurring, setDismissedRecurring] = useState<string[]>([]);
 
   const generateMonths = () => {
     const list = [];
-    const baseDate = new Date(2026, 6, 30); // July 30, 2026
+    const baseDate = new Date(); // Dynamic base date using current system calendar time
     for (let i = 0; i < 6; i++) {
       const d = new Date(baseDate.getFullYear(), baseDate.getMonth() - i, 1);
       const val = d.toISOString().substring(0, 7); // "YYYY-MM"
       const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
       list.push({ val, label });
     }
-    return list;
+    return list.reverse(); // Order chronologically so today is on the far right
   };
 
   const monthsList = generateMonths();
@@ -280,8 +283,11 @@ export default function DashboardScreen() {
   const strokeDashoffset = circumference - (metrics.healthScore / 100) * circumference;
 
   const handleRefreshDashboard = async () => {
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+    setSelectedMonth(currentMonthStr);
     await loadData(true);
-    Alert.alert('Refreshed', 'Dashboard metrics and ledger reloaded.');
+    Alert.alert('Refreshed', 'Dashboard reloaded & reset to current month.');
   };
 
   // Approve a recurring template bill and record it in ledger transactions

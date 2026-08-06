@@ -10,6 +10,10 @@ import {
   TextInput,
   Alert,
   Dimensions,
+  Keyboard,
+  TouchableWithoutFeedback,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from 'expo-router';
@@ -223,83 +227,88 @@ export default function ScheduledScreen() {
 
       {/* Add / Edit Form Modal */}
       <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalBg}>
-          <View style={[styles.modalCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: themeColors.text }]}>
-                {editingBill ? 'Edit Scheduled Bill' : 'New Scheduled Bill'}
-              </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)} style={{ padding: 4 }}>
-                <Ionicons name="close" size={24} color={themeColors.text} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView contentContainerStyle={styles.modalForm}>
-              <Text style={[styles.formLabel, { color: themeColors.text }]}>Bill / Transaction Name</Text>
-              <TextInput
-                style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
-                placeholder="e.g. House Rent, Home Loan EMI"
-                placeholderTextColor={themeColors.textSecondary}
-                value={name}
-                onChangeText={setName}
-              />
-
-              <Text style={[styles.formLabel, { color: themeColors.text }]}>Amount (₹)</Text>
-              <TextInput
-                style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
-                placeholder="e.g. 22000"
-                placeholderTextColor={themeColors.textSecondary}
-                keyboardType="numeric"
-                value={amount}
-                onChangeText={setAmount}
-              />
-
-              <Text style={[styles.formLabel, { color: themeColors.text }]}>Due Day of Month (1 - 31)</Text>
-              <TextInput
-                style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
-                placeholder="e.g. 5"
-                placeholderTextColor={themeColors.textSecondary}
-                keyboardType="numeric"
-                value={dayOfMonth}
-                onChangeText={setDayOfMonth}
-              />
-
-              <Text style={[styles.formLabel, { color: themeColors.text }]}>Pay Account (Source)</Text>
-              <TextInput
-                style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
-                placeholder="e.g. HDFC Bank, SBI Card"
-                placeholderTextColor={themeColors.textSecondary}
-                value={account}
-                onChangeText={setAccount}
-              />
-
-              <Text style={[styles.formLabel, { color: themeColors.text }]}>Category</Text>
-              <View style={styles.categoryPickerRow}>
-                {CATEGORIES.map((cat) => {
-                  const isSelected = category === cat;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() => setCategory(cat)}
-                      style={[
-                        styles.categoryPickTag,
-                        { backgroundColor: isSelected ? themeColors.primary : themeColors.surfaceLight }
-                      ]}
-                    >
-                      <Text style={[styles.categoryPickTagText, { color: isSelected ? '#fff' : themeColors.textSecondary }]}>
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <View style={styles.modalBg}>
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              style={[styles.modalCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}
+            >
+              <View style={styles.modalHeader}>
+                <Text style={[styles.modalTitle, { color: themeColors.text }]}>
+                  {editingBill ? 'Edit Scheduled Bill' : 'New Scheduled Bill'}
+                </Text>
+                <TouchableOpacity onPress={() => setModalVisible(false)} style={{ padding: 4 }}>
+                  <Ionicons name="close" size={24} color={themeColors.text} />
+                </TouchableOpacity>
               </View>
 
-              <TouchableOpacity onPress={handleSave} style={[styles.saveButton, { backgroundColor: themeColors.primary }]}>
-                <Text style={styles.saveButtonText}>Save Configuration</Text>
-              </TouchableOpacity>
-            </ScrollView>
+              <ScrollView contentContainerStyle={styles.modalForm} keyboardShouldPersistTaps="handled">
+                <Text style={[styles.formLabel, { color: themeColors.text }]}>Bill / Transaction Name</Text>
+                <TextInput
+                  style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
+                  placeholder="e.g. House Rent, Home Loan EMI"
+                  placeholderTextColor={themeColors.textSecondary}
+                  value={name}
+                  onChangeText={setName}
+                />
+
+                <Text style={[styles.formLabel, { color: themeColors.text }]}>Amount (₹)</Text>
+                <TextInput
+                  style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
+                  placeholder="e.g. 22000"
+                  placeholderTextColor={themeColors.textSecondary}
+                  keyboardType="numeric"
+                  value={amount}
+                  onChangeText={setAmount}
+                />
+
+                <Text style={[styles.formLabel, { color: themeColors.text }]}>Due Day of Month (1 - 31)</Text>
+                <TextInput
+                  style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
+                  placeholder="e.g. 5"
+                  placeholderTextColor={themeColors.textSecondary}
+                  keyboardType="numeric"
+                  value={dayOfMonth}
+                  onChangeText={setDayOfMonth}
+                />
+
+                <Text style={[styles.formLabel, { color: themeColors.text }]}>Pay Account (Source)</Text>
+                <TextInput
+                  style={[styles.formInput, { color: themeColors.text, borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}
+                  placeholder="e.g. HDFC Bank, SBI Card"
+                  placeholderTextColor={themeColors.textSecondary}
+                  value={account}
+                  onChangeText={setAccount}
+                />
+
+                <Text style={[styles.formLabel, { color: themeColors.text }]}>Category</Text>
+                <View style={styles.categoryPickerRow}>
+                  {CATEGORIES.map((cat) => {
+                    const isSelected = category === cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        onPress={() => setCategory(cat)}
+                        style={[
+                          styles.categoryPickTag,
+                          { backgroundColor: isSelected ? themeColors.primary : themeColors.surfaceLight }
+                        ]}
+                      >
+                        <Text style={[styles.categoryPickTagText, { color: isSelected ? '#fff' : themeColors.textSecondary }]}>
+                          {cat}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TouchableOpacity onPress={handleSave} style={[styles.saveButton, { backgroundColor: themeColors.primary }]}>
+                  <Text style={styles.saveButtonText}>Save Configuration</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            </KeyboardAvoidingView>
           </View>
-        </View>
+        </TouchableWithoutFeedback>
       </Modal>
     </SafeAreaView>
   );
